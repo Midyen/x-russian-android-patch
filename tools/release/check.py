@@ -23,6 +23,9 @@ CLI_SHA256 = {
 DEFAULT_CLI = "2.5.0"
 MPP_RUNTIME = "extensions/xrt-standalone.mpe"
 ROOT = Path(__file__).resolve().parents[2]
+X_PACKAGE = "com.twitter.android"
+# X Corp. has this signer in the original production APKs used in our compatibility checks.
+X_SIGNER_SHA256 = "0fd9a0cfb07b65950997b4eaebdc53931392391aa406538a3b04073bc2ce2fe9"
 
 
 def require(condition, reason):
@@ -140,6 +143,57 @@ def fixture_file(spec, target, label, local):
     return download(spec["url"], spec["sha256"], target, label)
 
 
+def android_sdk_tools():
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    require(sdk, "Set ANDROID_HOME to an Android SDK with Build Tools 36.0.0")
+    tools = Path(sdk) / "build-tools" / "36.0.0"
+    signer = tools / "lib" / "apksigner.jar"
+    aapt2 = tools / ("aapt2.exe" if os.name == "nt" else "aapt2")
+    require(signer.is_file() and aapt2.is_file(), "The APK matrix needs apksigner and aapt2 from Build Tools 36.0.0")
+    return signer, aapt2
+
+
+def verify_signer(java, signer, path, label):
+    result = subprocess.run([java, "-jar", str(signer), "verify", "--print-certs", str(path)],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    certificates = re.findall(r"(?m)^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})\s*$", result.stdout)
+    require(result.returncode == 0 and certificates == [X_SIGNER_SHA256],
+            f"{label} does not verify with the known X APK signing certificate")
+
+
+def verify_original(args, sdk_tools, archive, archive_format, version, original):
+    signer, aapt2 = sdk_tools
+    if archive_format == "apk":
+        original = archive
+        verify_signer(args.java, signer, original, f"X {version} base APK")
+        count = 1
+    else:
+        with ZipFile(archive) as source:
+            apks = [info for info in source.infolist() if info.filename.endswith(".apk")]
+            require(apks and len({info.filename for info in apks}) == len(apks)
+                    and sum(info.file_size for info in apks) <= 768 * 1024 * 1024,
+                    f"X {version}: invalid APK split archive")
+            bases = [info for info in apks if info.filename in ("base.apk", f"{X_PACKAGE}.apk")]
+            require(len(bases) == 1, f"X {version}: expected one base X APK")
+            split = original.with_suffix(".split.apk")
+            try:
+                for info in apks:
+                    extracted = original if info == bases[0] else split
+                    with source.open(info) as member, extracted.open("wb") as destination:
+                        shutil.copyfileobj(member, destination)
+                    verify_signer(args.java, signer, extracted, f"X {version} / {info.filename}")
+            finally:
+                split.unlink(missing_ok=True)
+            count = len(apks)
+
+    badging = subprocess.run([str(aapt2), "dump", "badging", str(original)], capture_output=True,
+                            text=True, encoding="utf-8", errors="replace", timeout=60)
+    identity = re.search(r"(?m)^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging.stdout)
+    require(badging.returncode == 0 and identity and identity[1] == X_PACKAGE and identity[3] == version,
+            f"The signed base APK does not identify itself as X {version}")
+    return original, count
+
+
 def apply(args, work, fixture, name, input_apk, selection):
     output = work / (name + ".apk")
     report_file = work / (name + ".json")
@@ -152,7 +206,7 @@ def apply(args, work, fixture, name, input_apk, selection):
     report = json.loads(report_file.read_text(encoding="utf-8"))
     require(report.get("success") is True and not report.get("failedPatches") and output.is_file(),
             f"{name} reported a patch failure")
-    require(report["packageName"] == "com.twitter.android" and report["packageVersion"] == fixture["version"],
+    require(report["packageName"] == X_PACKAGE and report["packageVersion"] == fixture["version"],
             f"{name} patched an unexpected app or version")
     steps = report.get("stepResults", [])
     require({step["step"] for step in steps} == {"PATCHING", "REBUILDING"}
@@ -178,6 +232,7 @@ def audit(args, original, apk, control=None):
 def compatibility_matrix(args):
     check_bundle(args.java, args.cli, args.bundle, args.version)
     fixtures = fixture_catalog(args)
+    sdk_tools = android_sdk_tools()
     args.reports.mkdir(parents=True, exist_ok=True)
     results = []
     with tempfile.TemporaryDirectory(prefix="xrt-private-fixtures-") as temporary:
@@ -185,22 +240,17 @@ def compatibility_matrix(args):
         for index, fixture in enumerate(fixtures):
             label = f"fixture {fixture['version']}"
             archive_format = fixture.get("format", "apkm")
-            require(archive_format in ("apkm", "xapk"), f"{label}: expected an APKM or XAPK fixture")
+            require(archive_format in ("apk", "apkm", "xapk"), f"{label}: expected an APK, APKM or XAPK fixture")
             input_apk = fixture_file(fixture, work / f"x-{index}.{archive_format}", label, bool(args.catalog))
             require(input_apk.suffix.lower() == f".{archive_format}", f"{label}: archive filename does not match its format")
-            original = work / f"base-{index}.apk"
-            with ZipFile(input_apk) as archive:
-                candidates = [info for info in archive.infolist() if info.filename in ("base.apk", "com.twitter.android.apk")]
-                require(len(candidates) == 1, f"{label}: expected one base X APK")
-                info = candidates[0]
-                require(info.file_size < 512 * 1024 * 1024, "APK fixture base is too large")
-                with archive.open(info) as source, original.open("wb") as destination:
-                    shutil.copyfileobj(source, destination)
             prefix = fixture["version"]
+            original, count = verify_original(args, sdk_tools, input_apk, archive_format, prefix, work / f"base-{index}.apk")
+            print(f"Verified X signature on {count} original APKs for {prefix}")
             print(f"Checking {label} alone")
             solo, summary = apply(args, work, fixture, prefix + "-solo", input_apk,
                                   ["--exclusive", "-p", args.bundle, "-e", PATCH])
             require(summary["patches"] == [PATCH], f"{label}: standalone bundle applied unexpected patches")
+            summary["verified_apk_signatures"] = count
             audit(args, original, solo)
             results.append(summary)
             for number, combination in enumerate(fixture.get("combinations", [])):
@@ -222,10 +272,11 @@ def compatibility_matrix(args):
                 require(Counter(summary["patches"]) == Counter([*baseline["patches"], PATCH]),
                         f"{name} changed the selected patches of another source")
                 audit(args, original, apk, control)
+                summary["verified_apk_signatures"] = count
                 summary["other_bundles_sha256"] = [source["sha256"].lower() for source in sources]
                 results.append(summary)
     require(any("-combined-" in row["mode"] for row in results), "No combined-source test in the fixture catalog")
-    report = {"patch_version": args.version, "bundle_sha256": sha256(args.bundle),
+    report = {"patch_version": args.version, "bundle_sha256": sha256(args.bundle), "original_signer_sha256": X_SIGNER_SHA256,
               "morphe_desktop": args.cli_version, "static_artifact_validation": True, "results": results}
     (args.reports / "compatibility.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"Patched and inspected {len(fixtures)} X versions and {len(results)} selections")

@@ -70,7 +70,14 @@ jobs:
           XRT_FIXTURE_CATALOG_URL: ${{ vars.XRT_FIXTURE_CATALOG_URL }}
           XRT_FIXTURE_CATALOG_TOKEN: ${{ secrets.XRT_FIXTURE_CATALOG_TOKEN }}
         run: |
-          python3 tools/release/check.py matrix --cli "$XRT_CLI" --bundle "$XRT_BUNDLE" --version "$XRT_VERSION"
+          catalog=()
+          if [[ -z "$XRT_FIXTURE_CATALOG_URL" ]]; then
+            fixture_dir="$RUNNER_TEMP/xrt-aptoide-fixtures"
+            python3 tools/release/aptoide_fixtures.py --directory "$fixture_dir"
+            catalog=(--catalog "$fixture_dir/catalog.json")
+          fi
+          python3 tools/release/check.py matrix --cli "$XRT_CLI" --bundle "$XRT_BUNDLE" \
+            --version "$XRT_VERSION" "${catalog[@]}"
       - name: Upload the checked patch
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
