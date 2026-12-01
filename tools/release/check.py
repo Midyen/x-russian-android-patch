@@ -160,7 +160,8 @@ def apply(args, work, fixture, name, input_apk, selection):
     names = report.get("appliedPatches", [])
     require(all(isinstance(patch, str) for patch in names), f"{name} returned unexpected patch names")
     summary = {
-        "version": fixture["version"], "apkm_sha256": fixture["sha256"].lower(),
+        "version": fixture["version"], "input_format": fixture.get("format", "apkm"),
+        "input_sha256": fixture["sha256"].lower(),
         "mode": name, "patches": names, "apk_sha256": sha256(output),
     }
     return output, summary
@@ -183,10 +184,15 @@ def compatibility_matrix(args):
         work = Path(temporary)
         for index, fixture in enumerate(fixtures):
             label = f"fixture {fixture['version']}"
-            input_apk = fixture_file(fixture, work / f"x-{index}.apkm", label, bool(args.catalog))
+            archive_format = fixture.get("format", "apkm")
+            require(archive_format in ("apkm", "xapk"), f"{label}: expected an APKM or XAPK fixture")
+            input_apk = fixture_file(fixture, work / f"x-{index}.{archive_format}", label, bool(args.catalog))
+            require(input_apk.suffix.lower() == f".{archive_format}", f"{label}: archive filename does not match its format")
             original = work / f"base-{index}.apk"
             with ZipFile(input_apk) as archive:
-                info = archive.getinfo("base.apk")
+                candidates = [info for info in archive.infolist() if info.filename in ("base.apk", "com.twitter.android.apk")]
+                require(len(candidates) == 1, f"{label}: expected one base X APK")
+                info = candidates[0]
                 require(info.file_size < 512 * 1024 * 1024, "APK fixture base is too large")
                 with archive.open(info) as source, original.open("wb") as destination:
                     shutil.copyfileobj(source, destination)
@@ -216,6 +222,7 @@ def compatibility_matrix(args):
                 require(Counter(summary["patches"]) == Counter([*baseline["patches"], PATCH]),
                         f"{name} changed the selected patches of another source")
                 audit(args, original, apk, control)
+                summary["other_bundles_sha256"] = [source["sha256"].lower() for source in sources]
                 results.append(summary)
     require(any("-combined-" in row["mode"] for row in results), "No combined-source test in the fixture catalog")
     report = {"patch_version": args.version, "bundle_sha256": sha256(args.bundle),

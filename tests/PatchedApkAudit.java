@@ -642,27 +642,61 @@ public final class PatchedApkAudit {
         if (AccessFlags.STATIC.isSet(getter.getAccessFlags())) {
             check(signature(getter).equals(List.of(getter.getDefiningClass())), "Inline expansion bridge accepts the exact native note object");
             Reference field = ((ReferenceInstruction)code.get(1)).getReference();
-            int callers = 0;
+            int convertedReads = 0;
             for (ClassDef owner : classes.values()) for (Method method : owner.getMethods()) {
                 if (method.getImplementation() == null) continue;
                 var after = code(method);
-                for (int i = 0; i < after.size(); i++) {
-                    if (!(after.get(i) instanceof ReferenceInstruction)
-                            || !((ReferenceInstruction)after.get(i)).getReference().toString().equals(getter.toString())) continue;
-                    callers++;
-                    Method before = one(methods(original.get(method.getDefiningClass())).stream()
-                        .filter(candidate -> candidate.toString().equals(method.toString())).collect(java.util.stream.Collectors.toList()), "Original inline consumer");
-                    var read = one(code(before).stream().filter(candidate -> candidate.getOpcode() == Opcode.IGET_BOOLEAN
-                        && ((ReferenceInstruction)candidate).getReference().toString().equals(field.toString()))
-                        .map(candidate -> (TwoRegisterInstruction)candidate).collect(java.util.stream.Collectors.toList()), "Exactly one native expansion read");
-                    check(after.get(i-1).getOpcode() == Opcode.IF_EQZ && operands(after.get(i)).equals(List.of(read.getRegisterB()))
-                        && after.get(i+1).getOpcode() == Opcode.MOVE_RESULT
-                        && ((OneRegisterInstruction)after.get(i+1)).getRegisterA() == read.getRegisterA(),
-                        "Inline expansion remains null-guarded and writes its original Boolean register");
+                if (after.stream().noneMatch(instruction -> references(instruction, getter))) continue;
+                Method before = one(methods(original.get(method.getDefiningClass())).stream()
+                    .filter(candidate -> candidate.toString().equals(method.toString())).toList(), "Original inline consumer");
+                List<ExpansionRead> expected = new ArrayList<>();
+                var previous = code(before);
+                for (int i = 0; i < previous.size(); i++) {
+                    var instruction = previous.get(i);
+                    if (instruction.getOpcode() != Opcode.IGET_BOOLEAN || !references(instruction, field)) continue;
+                    var read = (TwoRegisterInstruction) instruction;
+                    expected.add(new ExpansionRead(read.getRegisterB(), read.getRegisterA(),
+                        guardedNoteRead(previous, i, read.getRegisterB(), getter.getDefiningClass())));
                 }
+                List<ExpansionRead> actual = new ArrayList<>();
+                for (int i = 0; i < after.size(); i++) {
+                    var instruction = after.get(i);
+                    if (instruction.getOpcode() == Opcode.IGET_BOOLEAN && references(instruction, field)) {
+                        var read = (TwoRegisterInstruction) instruction;
+                        actual.add(new ExpansionRead(read.getRegisterB(), read.getRegisterA(), false));
+                    } else if (references(instruction, getter)) {
+                        var arguments = operands(instruction);
+                        check(instruction.getOpcode().name.startsWith("invoke-static") && arguments.size() == 1
+                                && guardedNoteRead(after, i, arguments.get(0), getter.getDefiningClass())
+                                && i + 1 < after.size() && after.get(i + 1).getOpcode() == Opcode.MOVE_RESULT,
+                            "Inline expansion retains the null guard and paired Boolean result in " + method);
+                        actual.add(new ExpansionRead(arguments.get(0), ((OneRegisterInstruction) after.get(i + 1)).getRegisterA(), true));
+                        convertedReads++;
+                    }
+                }
+                check(expected.equals(actual), "All expansion reads retain their original order and registers, and unguarded reads stay native: " + method);
             }
-            check(callers > 0, "The new typed expansion bridge has real native consumers");
+            check(convertedReads > 0, "The new typed expansion bridge has real native consumers");
         }
+    }
+
+    private record ExpansionRead(int receiver, int result, boolean converted) {}
+
+    private static boolean references(Instruction instruction, Reference expected) {
+        return instruction instanceof ReferenceInstruction reference && reference.getReference().toString().equals(expected.toString());
+    }
+
+    private static boolean guardedNoteRead(List<Instruction> code, int index, int receiver, String noteType) {
+        if (index < 3) return false;
+        var guard = code.get(index - 1);
+        var result = code.get(index - 2);
+        var origin = code.get(index - 3);
+        return guard.getOpcode() == Opcode.IF_EQZ && ((OneRegisterInstruction) guard).getRegisterA() == receiver
+            && ((OffsetInstruction) guard).getCodeOffset() > guard.getCodeUnits()
+            && result.getOpcode() == Opcode.MOVE_RESULT_OBJECT && ((OneRegisterInstruction) result).getRegisterA() == receiver
+            && (origin.getOpcode().name.startsWith("invoke-virtual") || origin.getOpcode().name.startsWith("invoke-interface"))
+            && origin instanceof ReferenceInstruction reference && reference.getReference() instanceof MethodReference method
+            && method.getReturnType().equals(noteType);
     }
 
     private static List<ResXmlElement> elements(ResXmlElement owner, String name) {

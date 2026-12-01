@@ -49,7 +49,7 @@ def main():
                 raise ValueError("Publication changes an existing signer; keep the same secret or rotate explicitly")
         metadata = {
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds").removesuffix("+00:00"),
-            "description": "Один патч перевода X. Проверено на APKM: " + ", ".join(stable) + ".",
+            "description": "Один патч перевода X. Проверенные сборки X: " + ", ".join(stable) + ".",
             "download_url": f"https://github.com/{args.repository}/releases/download/v{args.version}/{args.bundle.name}",
             "signature_download_url": "",
             "version": args.version,
