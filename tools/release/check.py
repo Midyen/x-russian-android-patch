@@ -161,6 +161,14 @@ def verify_signer(java, signer, path, label):
             f"{label} does not verify with the known X APK signing certificate")
 
 
+def apk_identity(aapt2, apk):
+    badging = subprocess.run([str(aapt2), "dump", "badging", str(apk)], capture_output=True,
+                            text=True, encoding="utf-8", errors="replace", timeout=60)
+    identity = re.search(r"(?m)^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging.stdout)
+    require(badging.returncode == 0 and identity, f"Could not read package identity from {apk.name}")
+    return identity.groups()
+
+
 def verify_original(args, sdk_tools, archive, archive_format, version, original):
     signer, aapt2 = sdk_tools
     if archive_format == "apk":
@@ -186,23 +194,23 @@ def verify_original(args, sdk_tools, archive, archive_format, version, original)
                 split.unlink(missing_ok=True)
             count = len(apks)
 
-    badging = subprocess.run([str(aapt2), "dump", "badging", str(original)], capture_output=True,
-                            text=True, encoding="utf-8", errors="replace", timeout=60)
-    identity = re.search(r"(?m)^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging.stdout)
-    require(badging.returncode == 0 and identity and identity[1] == X_PACKAGE and identity[3] == version,
+    package, version_code, version_name = apk_identity(aapt2, original)
+    require(package == X_PACKAGE and version_name == version,
             f"The signed base APK does not identify itself as X {version}")
-    return original, count
+    return original, count, version_code
 
 
 def apply(args, work, fixture, name, input_apk, selection):
     output = work / (name + ".apk")
     report_file = work / (name + ".json")
     mode_flag = "--bytecode-mode=STRIP_FAST" if args.cli_version == "2.3.0" else "--save-original=OFF"
-    console(args.java, args.cli, [
+    output_log = console(args.java, args.cli, [
         "patch", "--unsigned", "--striplibs=arm64-v8a", mode_flag,
         "-t", work / (name + "-scratch"), "-o", output, "-r", report_file,
         *selection, "--", input_apk,
     ], args.reports / (name + ".log"))
+    errors = re.findall(r"(?m)^[ \t]*(?:ERROR|SEVERE):[^\r\n]*", output_log)
+    require(not errors, f"{name} logged a patch error: {'; '.join(errors[:3])}")
     report = json.loads(report_file.read_text(encoding="utf-8"))
     require(report.get("success") is True and not report.get("failedPatches") and output.is_file(),
             f"{name} reported a patch failure")
@@ -219,6 +227,13 @@ def apply(args, work, fixture, name, input_apk, selection):
         "mode": name, "patches": names, "apk_sha256": sha256(output),
     }
     return output, summary
+
+
+def apk_payload(path):
+    # ZIP timestamps, compression and v1 signing metadata do not change app contents.
+    with ZipFile(path) as archive:
+        return {entry.filename: (entry.file_size, entry.CRC) for entry in archive.infolist()
+                if not entry.is_dir() and not entry.filename.startswith("META-INF/")}
 
 
 def audit(args, original, apk, control=None):
@@ -244,7 +259,9 @@ def compatibility_matrix(args):
             input_apk = fixture_file(fixture, work / f"x-{index}.{archive_format}", label, bool(args.catalog))
             require(input_apk.suffix.lower() == f".{archive_format}", f"{label}: archive filename does not match its format")
             prefix = fixture["version"]
-            original, count = verify_original(args, sdk_tools, input_apk, archive_format, prefix, work / f"base-{index}.apk")
+            original, count, version_code = verify_original(
+                args, sdk_tools, input_apk, archive_format, prefix, work / f"base-{index}.apk"
+            )
             print(f"Verified X signature on {count} original APKs for {prefix}")
             print(f"Checking {label} alone")
             solo, summary = apply(args, work, fixture, prefix + "-solo", input_apk,
@@ -257,7 +274,7 @@ def compatibility_matrix(args):
                 name = f"{prefix}-combined-{number + 1}"
                 sources = combination["sources"]
                 require(sources, f"{name} needs at least one other bundle")
-                selection = []
+                selection = ["--exclusive"] if combination.get("exclusive") else []
                 for source_index, source in enumerate(sources):
                     patch_file = fixture_file(source, work / f"{name}-{source_index}.mpp", name, bool(args.catalog))
                     selection.extend(["-p", patch_file])
@@ -271,9 +288,21 @@ def compatibility_matrix(args):
                                      [*selection, "-p", args.bundle, "-e", PATCH])
                 require(Counter(summary["patches"]) == Counter([*baseline["patches"], PATCH]),
                         f"{name} changed the selected patches of another source")
+                require(apk_payload(solo) != apk_payload(apk),
+                        f"{name} matches the translator-only APK payload; another source made no changes")
+                if combination.get("verify_version_code_change"):
+                    aapt2 = sdk_tools[1]
+                    _, control_code, _ = apk_identity(aapt2, control)
+                    _, combined_code, _ = apk_identity(aapt2, apk)
+                    require(control_code != version_code and control_code == combined_code,
+                            f"{name} did not retain the other source's manifest versionCode change")
+                    summary["manifest_version_codes"] = {
+                        "original": int(version_code), "control": int(control_code), "combined": int(combined_code),
+                    }
                 audit(args, original, apk, control)
                 summary["verified_apk_signatures"] = count
                 summary["other_bundles_sha256"] = [source["sha256"].lower() for source in sources]
+                summary["other_source_changed_apk_payload"] = True
                 results.append(summary)
     require(any("-combined-" in row["mode"] for row in results), "No combined-source test in the fixture catalog")
     report = {"patch_version": args.version, "bundle_sha256": sha256(args.bundle), "original_signer_sha256": X_SIGNER_SHA256,
@@ -289,7 +318,7 @@ def main():
     parser.add_argument("--cli", type=Path, required=True)
     parser.add_argument("--cli-version", choices=CLI_SHA256, default=DEFAULT_CLI)
     parser.add_argument("--bundle", type=Path)
-    parser.add_argument("--version", default="1.0.1")
+    parser.add_argument("--version", default="1.0.2")
     parser.add_argument("--catalog", type=Path, help="Local fixture list; allows local files")
     parser.add_argument("--reports", type=Path, default=ROOT / "build" / "compatibility")
     parser.add_argument("--audit", type=Path, default=ROOT / "tests" / "PatchedApkAudit.java")

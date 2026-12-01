@@ -17,10 +17,10 @@ API = "https://ws75.aptoide.com/api/7"
 STORE = "store_name=apps"
 STABLE = "not_apk_tags=alpha,beta/use_qa_index=true"
 MAX_APK_BYTES = 512 * 1024 * 1024
-MORPHE_CLONE = {
+MORPHE_PLAY_STORE_UPDATES = {
     "url": "https://github.com/MorpheApp/morphe-patches/releases/download/v2.4.0/patches-2.4.0.mpp",
     "sha256": "880d559a3a09846d729b6801638c84a7de446918198d590fa557b68c27a17cd2",
-    "enable": ["Clone app"],
+    "enable": ["Disable Play Store updates"],
 }
 
 
@@ -170,7 +170,11 @@ def main():
             fixture = {"version": record["file"]["vername"], "format": archive.suffix[1:],
                        "path": str(archive), "sha256": sha256(archive)}
             if index == 0:
-                fixture["combinations"] = [{"sources": [MORPHE_CLONE]}]
+                fixture["combinations"] = [{
+                    "sources": [MORPHE_PLAY_STORE_UPDATES],
+                    "exclusive": True,
+                    "verify_version_code_change": True,
+                }]
             fixtures.append(fixture)
         (work / "catalog.json").write_text(json.dumps(fixtures, indent=2) + "\n", encoding="utf-8")
     except (ValueError, KeyError, TypeError, OSError) as error:

@@ -34,7 +34,8 @@ def main():
         results = tested["results"]
         stable = sorted({item["version"] for item in results})
         if (tested["patch_version"] != args.version or not tested["static_artifact_validation"] or len(stable) < 2
-                or not any("-combined-" in item["mode"] for item in results)):
+                or not any(item.get("other_source_changed_apk_payload") is True
+                           and "-combined-" in item["mode"] for item in results)):
             raise ValueError("Publish only after this release version has passed the compatibility matrix")
         public_key = args.key_file.read_text(encoding="utf-8").strip() if args.key_file else ""
         if public_key and len(base64.b64decode(public_key, validate=True)) != 32:
