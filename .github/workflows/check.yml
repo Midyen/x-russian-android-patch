@@ -26,8 +26,6 @@ jobs:
     env:
       RELEASE_TAG: ${{ inputs.release_tag }}
       XRT_EXPECT_FIXTURES: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.release_tag != '' }}
-      XRT_API_JAR: ${{ runner.temp }}/morphe-desktop-2.3.0-all.jar
-      XRT_CLI: ${{ runner.temp }}/morphe-desktop-2.5.0-all.jar
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -48,6 +46,8 @@ jobs:
           fi
           echo "XRT_VERSION=$version" >> "$GITHUB_ENV"
           echo "XRT_BUNDLE=patches/build/libs/x-russian-translation-$version.mpp" >> "$GITHUB_ENV"
+          echo "XRT_API_JAR=$RUNNER_TEMP/morphe-desktop-2.3.0-all.jar" >> "$GITHUB_ENV"
+          echo "XRT_CLI=$RUNNER_TEMP/morphe-desktop-2.5.0-all.jar" >> "$GITHUB_ENV"
       - name: Install build inputs
         run: |
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
