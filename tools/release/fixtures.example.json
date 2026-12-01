@@ -2,7 +2,17 @@
   {
     "version": "12.29.1-prod.01",
     "url": "https://fixtures.example.invalid/x-12.29.1.apkm",
-    "sha256": "cab254a2d753ba014a230f6587edfbfaf097c2998c4ecc602aebd1d35fb27331"
+    "sha256": "cab254a2d753ba014a230f6587edfbfaf097c2998c4ecc602aebd1d35fb27331",
+    "combinations": [
+      {
+        "sources": [
+          {
+            "url": "https://github.com/crimera/piko-newx/releases/download/v3.51.0/patches-3.51.0.mpp",
+            "sha256": "bdfd01fa823e7090b37d8ef5f3a7200384773edb2e4d98eba6251b11a008af7c"
+          }
+        ]
+      }
+    ]
   },
   {
     "version": "12.41.0-prod.01",
@@ -11,6 +21,20 @@
     "combinations": [
       {
         "sources": [
+          {
+            "url": "https://github.com/crimera/piko-newx/releases/download/v3.75.0/patches-3.75.0.mpp",
+            "sha256": "be353c58b21f0d44eb33cf132abbf468b5d989a6c34c559199f1a1896219043c",
+            "disable": ["NewX: Translator"]
+          }
+        ]
+      },
+      {
+        "sources": [
+          {
+            "url": "https://github.com/MorpheApp/morphe-patches/releases/download/v2.4.0/patches-2.4.0.mpp",
+            "sha256": "880d559a3a09846d729b6801638c84a7de446918198d590fa557b68c27a17cd2",
+            "enable": ["Clone app"]
+          },
           {
             "url": "https://github.com/crimera/piko-newx/releases/download/v3.75.0/patches-3.75.0.mpp",
             "sha256": "be353c58b21f0d44eb33cf132abbf468b5d989a6c34c559199f1a1896219043c",

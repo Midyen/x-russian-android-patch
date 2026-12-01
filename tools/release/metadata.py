@@ -3,6 +3,7 @@
 import argparse
 import base64
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -38,6 +39,8 @@ def main():
         public_key = args.key_file.read_text(encoding="utf-8").strip() if args.key_file else ""
         if public_key and len(base64.b64decode(public_key, validate=True)) != 32:
             raise ValueError("Invalid embedded signer public key")
+        if not public_key and hashlib.sha256(args.bundle.read_bytes()).hexdigest() != tested["bundle_sha256"]:
+            raise ValueError("The published bundle differs from the compatibility-tested bundle")
         if args.previous and args.previous.is_file():
             previous = json.loads(args.previous.read_text(encoding="utf-8"))
             if previous.get("version") and stable_version(previous["version"]) > version:
