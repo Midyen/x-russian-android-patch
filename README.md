@@ -5,8 +5,8 @@
 ## Подключить на телефоне
 
 1. Открой Morphe Manager. Перейди в **Sources → + → Remote**.
-2. Вставь `https://github.com/Midyen/x-russian-android-patch` и нажми **Add**. После публикации первого релиза можно открыть источник сразу в Morphe. [Добавить переводчик в Morphe](https://morphe.software/add-source?github=Midyen/x-russian-android-patch&app=com.twitter.android). [Документация Morphe об источниках](https://github.com/MorpheApp/morphe-manager/blob/main/docs/patch-sources.md#adding-a-source).
-3. В **Settings → Patching** включи **Expert mode**. Открой карточку **X** и выбери оригинальный APKM нужной версии. В нижней части экрана появится кнопка **Continue**. [Документация Morphe об Expert mode](https://github.com/MorpheApp/morphe-manager/blob/main/docs/patching-expert-mode.md).
+2. Вставь `https://github.com/Midyen/x-russian-android-patch` и нажми **Add**. На телефоне также можно открыть прямую ссылку. [Добавить переводчик в Morphe](https://morphe.software/add-source?github=Midyen/x-russian-android-patch&app=com.twitter.android&name=X%20%E2%86%92%20%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9%20%C2%B7%20%D0%9F%D0%B5%D1%80%D0%B5%D0%B2%D0%BE%D0%B4%D1%87%D0%B8%D0%BA). [Документация Morphe об источниках](https://github.com/MorpheApp/morphe-manager/blob/main/docs/patch-sources.md#adding-a-source).
+3. В **Settings → Patching** включи **Expert mode**. Открой карточку **X** и укажи нужную версию. Если исходный APK, APKM или XAPK уже скачан, нажми **No, I already have an APK** и выбери файл. [Документация Morphe об Expert mode](https://github.com/MorpheApp/morphe-manager/blob/main/docs/patching-expert-mode.md).
 4. Вкладки сверху соответствуют источникам. На вкладке **X → Русский · Переводчик** отметь **Russian post translation**. На вкладках Morphe, Piko и других источников отметь нужные тебе патчи. Если включены два переводчика, оставь один. В Piko встроенный переводчик называется **NewX: Translator**. Если в Morphe ещё есть старая сборка **X → Русский** с большим списком патчей, убери её выбор для этой сборки.
 5. Нажми **Patch**. Когда Morphe закончит, нажми **Install**. При обновлении используй прежний ключ подписи Morphe, чтобы Android сохранил данные установленного приложения. [Документация Morphe об обновлении](https://github.com/MorpheApp/morphe-manager/blob/main/docs/updating-patched-apps.md#re-patching-when-patches-update).
 6. Открой обычный **X**, чтобы просматривать ленту. Ярлык **X → Русский** в списке приложений открывает настройки переводчика, историю и сведения о последнем запросе. Google Translate выбран по умолчанию. Варианты Luna используют отдельный вход в ChatGPT в настройках переводчика. Доступность модели и скоростного режима зависит от ответа сервиса.
@@ -16,6 +16,8 @@
 ## Проверки совместимости
 
 Выпуск 1.0.0 проверен на X **12.29.1**, **12.41.0** и **12.46.1**. На 12.29.1 также проверено сочетание с Piko NewX 3.51.0, на 12.41.0 — с Piko NewX 3.75.0. Morphe 2.4.0 пропускает свой патч **Clone app** для X, хотя его CLI отмечает этот шаг как применённый. Поэтому строка с этим патчем в отчёте 1.0.0 подтверждает только совместную сборку с Piko.
+
+На X **12.41.0** также проверена сборка из трёх источников. В неё вошли этот переводчик, рекомендованные патчи Piko NewX 3.75.0 с выключенным **NewX: Translator** и **Disable Play Store updates** из Morphe 2.4.0. В итоговом APK проверены изменение манифеста от Morphe и точки подключения переводчика в DEX.
 
 Патч проверяет структуру приложения в момент сборки. Если обязательная точка подключения отсутствует или найдено несколько подходящих мест, Morphe завершает сборку ошибкой с указанием условия. Для этого запуска выбери APKM из списка проверенных в релизе или сними отметку с переводчика. Не включай продолжение после ошибки патча.
 
