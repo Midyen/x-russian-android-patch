@@ -1,0 +1,23 @@
+[
+  {
+    "version": "12.29.1-prod.01",
+    "url": "https://fixtures.example.invalid/x-12.29.1.apkm",
+    "sha256": "cab254a2d753ba014a230f6587edfbfaf097c2998c4ecc602aebd1d35fb27331"
+  },
+  {
+    "version": "12.41.0-prod.01",
+    "url": "https://fixtures.example.invalid/x-12.41.0.apkm",
+    "sha256": "fffa963456090302cd0626ea4816b4c86f206f05af6dfd595a3a67ed457bfbae",
+    "combinations": [
+      {
+        "sources": [
+          {
+            "url": "https://github.com/crimera/piko-newx/releases/download/v3.75.0/patches-3.75.0.mpp",
+            "sha256": "be353c58b21f0d44eb33cf132abbf468b5d989a6c34c559199f1a1896219043c",
+            "disable": ["NewX: Translator"]
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,84 @@
+name: Build and verify
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  schedule:
+    - cron: '29 3 * * *'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+    secrets:
+      XRT_FIXTURE_CATALOG_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      XRT_EXPECT_FIXTURES: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.release_tag != '' }}
+      XRT_API_JAR: ${{ runner.temp }}/morphe-desktop-2.3.0-all.jar
+      XRT_CLI: ${{ runner.temp }}/morphe-desktop-2.5.0-all.jar
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Set build version
+        shell: bash
+        run: |
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            version="${RELEASE_TAG#v}"
+          else
+            version=1.0.0
+          fi
+          echo "XRT_VERSION=$version" >> "$GITHUB_ENV"
+          echo "XRT_BUNDLE=patches/build/libs/x-russian-translation-$version.mpp" >> "$GITHUB_ENV"
+      - name: Install build inputs
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          python3 tools/release/check.py fetch-cli --cli "$XRT_API_JAR" --cli-version 2.3.0
+          python3 tools/release/check.py fetch-cli --cli "$XRT_CLI"
+      - name: Build and test the single Android patch
+        run: |
+          chmod +x gradlew
+          ./gradlew :patches:build :patches:buildAndroid --no-daemon \
+            -PpatchVersion="$XRT_VERSION" -PpatchSource="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            -PmorpheCliJar="$XRT_API_JAR"
+          python3 tools/release/check.py bundle --cli "$XRT_CLI" --bundle "$XRT_BUNDLE" --version "$XRT_VERSION"
+          python3 tests/runtime/run.py --production extension/build/classes/java/main
+      - name: Patch and inspect original X builds and combined source selections
+        if: env.XRT_EXPECT_FIXTURES == 'true'
+        env:
+          XRT_FIXTURE_CATALOG_URL: ${{ vars.XRT_FIXTURE_CATALOG_URL }}
+          XRT_FIXTURE_CATALOG_TOKEN: ${{ secrets.XRT_FIXTURE_CATALOG_TOKEN }}
+        run: |
+          python3 tools/release/check.py matrix --cli "$XRT_CLI" --bundle "$XRT_BUNDLE" --version "$XRT_VERSION"
+      - name: Upload the checked patch
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: checked-patch
+          path: ${{ env.XRT_BUNDLE }}
+          if-no-files-found: error
+      - name: Upload compatibility evidence
+        if: always() && env.XRT_EXPECT_FIXTURES == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: compatibility
+          path: build/compatibility/
+          if-no-files-found: warn
+          retention-days: 7
