@@ -289,7 +289,7 @@ def main():
     parser.add_argument("--cli", type=Path, required=True)
     parser.add_argument("--cli-version", choices=CLI_SHA256, default=DEFAULT_CLI)
     parser.add_argument("--bundle", type=Path)
-    parser.add_argument("--version", default="1.0.0")
+    parser.add_argument("--version", default="1.0.1")
     parser.add_argument("--catalog", type=Path, help="Local fixture list; allows local files")
     parser.add_argument("--reports", type=Path, default=ROOT / "build" / "compatibility")
     parser.add_argument("--audit", type=Path, default=ROOT / "tests" / "PatchedApkAudit.java")

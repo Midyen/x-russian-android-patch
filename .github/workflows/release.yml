@@ -67,6 +67,7 @@ jobs:
         run: |
           bundle="x-russian-translation-$XRT_VERSION.mpp"
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            [[ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" == false ]]
             mkdir -p release/previous-assets
             gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
               --dir release/previous-assets --pattern "$bundle" --pattern 'patches-bundle.json'

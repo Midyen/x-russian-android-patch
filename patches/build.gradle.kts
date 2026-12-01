@@ -12,7 +12,7 @@ plugins {
 }
 
 group = "app.xrussian"
-version = providers.gradleProperty("patchVersion").getOrElse("1.0.0")
+version = providers.gradleProperty("patchVersion").getOrElse("1.0.1")
 
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(21))

@@ -29,7 +29,7 @@
 ./gradlew :patches:build :patches:buildAndroid
 ```
 
-Пакет по умолчанию находится в `patches/build/libs/x-russian-translation-1.0.0.mpp`. Параметры `-PpatchVersion=1.0.0` и `-PpatchSource=https://github.com/OWNER/REPO` передают версию и адрес исходников в пакет.
+Пакет по умолчанию находится в `patches/build/libs/x-russian-translation-1.0.1.mpp`. Параметры `-PpatchVersion=1.0.1` и `-PpatchSource=https://github.com/OWNER/REPO` передают версию и адрес исходников в пакет.
 
 GitHub Actions собирает MPP на pull request и push. В 03:29 UTC и при запуске **Actions → Build and verify → Run workflow** проверяются две свежие стабильные версии X из открытого API Aptoide. Для каждой сборки Actions скачивает оригинальные APK, проверяет подпись X и анализирует итоговый APK после патчинга. Новейшая сборка дополнительно проверяется вместе с **Clone app** от Morphe. В GitHub сохраняются отчёт и журналы. APK остаются во временной папке проверки. [API Aptoide](https://partners-center-be.aptoide.com/partners_api_doc/en).
 
@@ -38,7 +38,7 @@ GitHub Actions собирает MPP на pull request и push. В 03:29 UTC и �
 ```bash
 python3 tools/release/check.py fetch-cli --cli /tmp/morphe-desktop.jar
 python3 tools/release/check.py matrix --cli /tmp/morphe-desktop.jar \
-  --bundle patches/build/libs/x-russian-translation-1.0.0.mpp \
+  --bundle patches/build/libs/x-russian-translation-1.0.1.mpp \
   --catalog /path/to/fixtures.json
 ```
 

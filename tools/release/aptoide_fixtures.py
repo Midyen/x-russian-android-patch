@@ -6,8 +6,9 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
 from urllib.parse import urlsplit
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from check import X_PACKAGE, require, sha256, transfer
 
@@ -113,6 +114,11 @@ def get_apk(item, destination):
                 f"Aptoide checksum mismatch for {destination.name}")
 
 
+def store_apk(archive, name, path):
+    with path.open("rb") as source, archive.open(ZipInfo(name), "w") as entry:
+        shutil.copyfileobj(source, entry)
+
+
 def prepare_archive(record, work):
     app_id, version, code = release_identity(record)
     print(f"Fetching signed APKs for X {version} from Aptoide")
@@ -128,6 +134,7 @@ def prepare_archive(record, work):
         if "INSTALL_TIME" in module["delivery_types"]:
             parts.append(module)
             parts.extend(select_splits(module.get("splits", []), module.get("required_split_types", [])))
+    parts.sort(key=lambda item: item["name"])
     names = [item["name"] for item in parts]
     require(len(names) <= 32 and len(names) == len(set(names))
             and all(re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", name) and not name.startswith(".") for name in names),
@@ -136,12 +143,12 @@ def prepare_archive(record, work):
     archive_path = work / f"{version}.xapk"
     scratch = work / "split.apk"
     with ZipFile(archive_path, "w") as archive:
-        archive.write(base, entries[0]["file"])
+        store_apk(archive, entries[0]["file"], base)
         for item, name in zip(parts, names):
             get_apk(item, scratch)
             entries.append({"file": f"{name}.apk", "id": name})
-            archive.write(scratch, entries[-1]["file"])
-        archive.writestr("manifest.json", json.dumps({
+            store_apk(archive, entries[-1]["file"], scratch)
+        archive.writestr(ZipInfo("manifest.json"), json.dumps({
             "xapk_version": 2, "name": "X", "package_name": X_PACKAGE,
             "version_name": version, "version_code": str(code), "split_apks": entries, "split_configs": names,
         }))
